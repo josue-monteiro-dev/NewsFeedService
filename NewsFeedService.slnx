@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="NewsFeedService/NewsFeedService.csproj" />
+  <Project Path="NewsFeedService.Tests/NewsFeedService.Tests.csproj" />
+</Solution>
