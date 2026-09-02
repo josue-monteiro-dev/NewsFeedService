@@ -1,6 +1,6 @@
 using Newtonsoft.Json;
 
-namespace NewsFeedService.WebAPI.SeedData
+namespace NewsFeedApp.WebAPI.SeedData
 {
     public class UpdateNewsFeedItemForm
     {

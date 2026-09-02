@@ -1,76 +1,89 @@
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Caching.Memory;
-using NewsFeedService.WebAPI.Data;
-using NewsFeedService.WebAPI.Services;
+using NewsFeedApp.Data.Entities;
+using NewsFeedApp.Services;
 
-namespace NewsFeedService.WebAPI.Controllers
+namespace NewsFeedApp.Controllers;
+
+[ApiController]
+[Route("api/[controller]")]
+public class NewsFeedController(INewsFeedService newsFeedService) : ControllerBase
 {
-    [ApiController]
-    [Route("api/[controller]")]
-    public class NewsFeedController : ControllerBase
-    {
-        private const string CacheKey = "all_news";
-        private readonly INewsFeedService _newsFeedService;
-        private readonly IMemoryCache _memoryCache;
+	/// <summary>
+	/// Obter notícia por ID
+	/// </summary>
+	[HttpGet("{id}")]
+	public async Task<IActionResult> Get(int id)
+	{
+		var result = await newsFeedService.GetByIdAsync(id);
 
-        public NewsFeedController(INewsFeedService newsFeedService, IMemoryCache memoryCache)
-        {
-            _newsFeedService = newsFeedService;
-            _memoryCache = memoryCache;
-        }
+		if (!result.IsSuccess)
+			return BadRequest(new { errors = result.Messages });
 
-        [HttpGet("{id}")]
-        public async Task<IActionResult> Get(int id)
-        {
-            var item = (await _newsFeedService.Get(new[] { id }, null)).FirstOrDefault();
-            if (item == null)
-            {
-                return NotFound();
-            }
-            return Ok(item);
-        }
+		return Ok(result.Data);
+	}
 
-        [HttpGet]
-        public async Task<IActionResult> GetAll([FromQuery] Filters filters)
-        {
-            bool noFilters = (filters.AuthorNames == null || !filters.AuthorNames.Any())
-                          && (filters.Body == null || !filters.Body.Any())
-                          && (filters.Title == null || !filters.Title.Any());
+	/// <summary>
+	/// Obter todas as notícias com filtros opcionais
+	/// </summary>
+	[HttpGet]
+	public async Task<IActionResult> GetAll([FromQuery] Filters filters)
+	{
+		var result = await newsFeedService.GetAsync(filters);
 
-            if (noFilters && _memoryCache.TryGetValue(CacheKey, out IEnumerable<NewsFeedItem>? cachedItems))
-            {
-                return Ok(cachedItems);
-            }
+		if (!result.IsSuccess)
+			return BadRequest(new { errors = result.Messages });
 
-            var newsItems = await _newsFeedService.Get(null, filters);
+		return Ok(result.Data);
+	}
 
-            if (noFilters)
-            {
-                _memoryCache.Set(CacheKey, newsItems);
-            }
+	/// <summary>
+	/// Adicionar nova notícia
+	/// </summary>
+	[HttpPost]
+	public async Task<IActionResult> Add([FromBody] NewsFeedItem newsFeedItem)
+	{
+		if (newsFeedItem == null)
+			return BadRequest(new { errors = new[] { "Corpo da requisição é obrigatório" } });
 
-            return Ok(newsItems);
-        }
+		var result = await newsFeedService.AddAsync(newsFeedItem);
 
-        [HttpPost]
-        public async Task<IActionResult> Add(NewsFeedItem newsFeedItem)
-        {
-            await _newsFeedService.Add(newsFeedItem);
-            _memoryCache.Remove(CacheKey);
-            return Ok(newsFeedItem);
-        }
+		if (!result.IsSuccess)
+			return BadRequest(new { errors = result.Messages });
 
-        [HttpDelete("{id}")]
-        public async Task<IActionResult> Delete(int id)
-        {
-            var item = (await _newsFeedService.Get(new[] { id }, null)).FirstOrDefault();
-            if (item == null)
-            {
-                return NotFound();
-            }
-            await _newsFeedService.Delete(item);
-            _memoryCache.Remove(CacheKey);
-            return NoContent();
-        }
-    }
+		return CreatedAtAction(nameof(Get), new { id = result.Data!.Id }, result.Data);
+	}
+
+	/// <summary>
+	/// Atualizar notícia existente
+	/// </summary>
+	[HttpPut("{id}")]
+	public async Task<IActionResult> Update(int id, [FromBody] NewsFeedItem newsFeedItem)
+	{
+		if (newsFeedItem == null)
+			return BadRequest(new { errors = new[] { "Corpo da requisição é obrigatório" } });
+
+		newsFeedItem.Id = id;
+
+		var result = await newsFeedService.UpdateAsync(newsFeedItem);
+
+		if (!result.IsSuccess)
+			return BadRequest(new { errors = result.Messages });
+
+		return Ok(result.Data);
+	}
+
+	/// <summary>
+	/// Deletar notícia por ID
+	/// </summary>
+	[HttpDelete("{id}")]
+	public async Task<IActionResult> Delete(int id)
+	{
+		var result = await newsFeedService.DeleteAsync(id);
+
+		if (!result.IsSuccess)
+			return BadRequest(new { errors = result.Messages });
+
+		return NoContent();
+	}
 }
+

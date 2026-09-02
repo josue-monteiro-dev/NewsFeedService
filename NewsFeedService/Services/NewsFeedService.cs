@@ -1,103 +1,229 @@
 using Microsoft.EntityFrameworkCore;
-using NewsFeedService.WebAPI.Data;
+using Microsoft.Extensions.Caching.Memory;
+using NewsFeedApp.Data;
+using NewsFeedApp.Data.Entities;
 
-namespace NewsFeedService.WebAPI.Services
+namespace NewsFeedApp.Services;
+
+/// <summary>
+/// Filtros para busca de notícias
+/// </summary>
+public class Filters
 {
-    public class NewsFeedService : INewsFeedService
-    {
-        private readonly NewsFeedContext _newsFeedContext;
+		public long[]? Ids { get; set; }
+	public string[]? Body { get; set; }
+	public string[]? AuthorNames { get; set; }
+	public string[]? Title { get; set; }
 
-        public NewsFeedService(NewsFeedContext newsFeedContext)
-        {
-            _newsFeedContext = newsFeedContext;
-        }
+	/// <summary>
+	/// Verifica se algum filtro foi aplicado
+	/// </summary>
+	public bool HasAnyFilter =>
+		((Ids?.Length ?? 0) > 0) ||
+		((Body?.Length ?? 0) > 0) ||
+		((AuthorNames?.Length ?? 0) > 0) ||
+		((Title?.Length ?? 0) > 0);
+}
 
-        public async Task<IEnumerable<NewsFeedItem>> Get(int[]? ids, Filters? filters)
-        {
-            var newsItems = _newsFeedContext.NewsFeedItems.AsQueryable();
+/// <summary>
+/// Interface do serviço de notícias
+/// </summary>
+public interface INewsFeedService
+{
+	ValueTask<Result<List<NewsFeedItem>>> GetAsync(Filters? filters = null);
+	ValueTask<Result<NewsFeedItem>> GetByIdAsync(long id);
+	ValueTask<Result<NewsFeedItem>> AddAsync(NewsFeedItem newsFeedItem);
+	ValueTask<Result<List<NewsFeedItem>>> AddRangeAsync(List<NewsFeedItem> newsItems);
+	ValueTask<Result<NewsFeedItem>> UpdateAsync(NewsFeedItem newsFeedItem);
+	ValueTask<Result> DeleteAsync(long id);
+}
 
-            if (filters == null)
-            {
-                filters = new Filters();
-            }
+/// <summary>
+/// Implementação do serviço de notícias com cache e notification pattern
+/// </summary>
+public class NewsFeedService(NewsFeedContext context, IMemoryCache cache) : INewsFeedService
+{
+	private const string CacheKey = "all_news";
 
-            if (filters.Body != null && filters.Body.Any())
-            {
-                newsItems = newsItems.Where(x => filters.Body.Contains(x.Body));
-            }
+	public async ValueTask<Result<List<NewsFeedItem>>> GetAsync(Filters? filters = null)
+	{
+		filters ??= new Filters();
 
-            if (filters.AuthorNames != null && filters.AuthorNames.Any())
-            {
-                newsItems = newsItems.Where(x => filters.AuthorNames.Contains(x.AuthorName));
-            }
+		// Usar cache apenas quando não há filtros
+		if (!filters.HasAnyFilter && cache.TryGetValue(CacheKey, out List<NewsFeedItem>? cachedItems))
+			return Result<List<NewsFeedItem>>.Success(cachedItems!);
 
-            if (filters.Title != null && filters.Title.Any())
-            {
-                newsItems = newsItems.Where(x => filters.Title.Contains(x.Title));
-            }
+		var newsItems = context.NewsFeedItems.AsQueryable();
 
-            if (ids != null && ids.Any())
-            {
-                newsItems = newsItems.Where(x => ids.Contains(x.Id));
-            }
+		// Aplicar filtros
+		if ((filters.Ids?.Length ?? 0) > 0)
+			newsItems = newsItems.Where(x => System.Linq.Enumerable.Contains<long>(filters.Ids!, x.Id));
 
-            // simulate slow DB query when fetching all items
-            if (ids == null || !ids.Any())
-            {
-                await Task.Delay(2001);
-            }
+		if ((filters.Body?.Length ?? 0) > 0)
+			newsItems = newsItems.Where(x => System.Linq.Enumerable.Contains<string>(filters.Body!, x.Body));
 
-            return await newsItems.ToListAsync();
-        }
+		if ((filters.AuthorNames?.Length ?? 0) > 0)
+			newsItems = newsItems.Where(x => System.Linq.Enumerable.Contains<string>(filters.AuthorNames!, x.AuthorName));
 
-        public async Task<NewsFeedItem> Add(NewsFeedItem newsFeedItem)
-        {
-            await _newsFeedContext.NewsFeedItems.AddAsync(newsFeedItem);
-            newsFeedItem.DateCreated = DateTime.UtcNow;
-            await _newsFeedContext.SaveChangesAsync();
-            return newsFeedItem;
-        }
+		if ((filters.Title?.Length ?? 0) > 0)
+			newsItems = newsItems.Where(x => System.Linq.Enumerable.Contains<string>(filters.Title!, x.Title));
 
-        public async Task<IEnumerable<NewsFeedItem>> AddRange(IEnumerable<NewsFeedItem> newsItems)
-        {
-            await _newsFeedContext.NewsFeedItems.AddRangeAsync(newsItems);
-            await _newsFeedContext.SaveChangesAsync();
-            return newsItems;
-        }
+		// Simular query lenta quando buscando todos os itens sem filtros
+		if (!filters.HasAnyFilter)
+			await Task.Delay(2001);
 
-        public async Task<NewsFeedItem> Update(NewsFeedItem newsFeedItem)
-        {
-            var newsItemForChanges = await _newsFeedContext.NewsFeedItems.SingleAsync(x => x.Id == newsFeedItem.Id);
-            newsItemForChanges.Body = newsFeedItem.Body;
-            newsItemForChanges.Title = newsFeedItem.Title;
-            newsItemForChanges.AllowComments = newsFeedItem.AllowComments;
+		var result = await newsItems.ToListAsync();
 
-            _newsFeedContext.NewsFeedItems.Update(newsItemForChanges);
-            await _newsFeedContext.SaveChangesAsync();
-            return newsFeedItem;
-        }
+		// Cachear resultado completo sem filtros
+		if (!filters.HasAnyFilter)
+			cache.Set(CacheKey, result, new MemoryCacheEntryOptions
+			{
+				AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(10)
+			});
 
-        public async Task<bool> Delete(NewsFeedItem newsFeedItem)
-        {
-            _newsFeedContext.NewsFeedItems.Remove(newsFeedItem);
-            await _newsFeedContext.SaveChangesAsync();
-            return true;
-        }
-    }
+		return Result<List<NewsFeedItem>>.Success(result);
+	}
 
-    public interface INewsFeedService
-    {
-        Task<IEnumerable<NewsFeedItem>> Get(int[]? ids, Filters? filters);
-        Task<NewsFeedItem> Add(NewsFeedItem newsFeedItem);
-        Task<IEnumerable<NewsFeedItem>> AddRange(IEnumerable<NewsFeedItem> newsItems);
-        Task<NewsFeedItem> Update(NewsFeedItem newsFeedItem);
-        Task<bool> Delete(NewsFeedItem newsFeedItem);
-    }
+	public async ValueTask<Result<NewsFeedItem>> GetByIdAsync(long id)
+	{
+		if (id < 1)
+			return Result<NewsFeedItem>.Failure("ID deve ser maior que 0");
 
-    public class Filters
-    {
-        public string[]? Body { get; set; }
-        public string[]? AuthorNames { get; set; }
-        public string[]? Title { get; set; }
-    }
+		var result = await context.NewsFeedItems.FirstOrDefaultAsync(x => x.Id == id);
+
+		if (result == null)
+			return Result<NewsFeedItem>.Failure($"Notícia com ID {id} não encontrada");
+
+		return Result<NewsFeedItem>.Success(result);
+	}
+
+	public async ValueTask<Result<NewsFeedItem>> AddAsync(NewsFeedItem newsFeedItem)
+	{
+		// Validações
+		var validationErrors = ValidateNewsFeedItem(newsFeedItem);
+		if (validationErrors.Any())
+			return Result<NewsFeedItem>.Failure(validationErrors);
+
+		newsFeedItem.DateCreated = DateTime.UtcNow;
+		await context.NewsFeedItems.AddAsync(newsFeedItem);
+		await context.SaveChangesAsync();
+
+		// Invalidar cache
+		InvalidateCache();
+
+		return Result<NewsFeedItem>.Success(newsFeedItem);
+	}
+
+	public async ValueTask<Result<List<NewsFeedItem>>> AddRangeAsync(List<NewsFeedItem> newsItems)
+	{
+		var items = newsItems.ToList();
+
+		if (items.Count == 0)
+			return Result<List<NewsFeedItem>>.Failure("Nenhum item para adicionar");
+
+		// Validar todos os itens
+		var validationErrors = new List<string>();
+		foreach (var item in items)
+		{
+			validationErrors.AddRange(ValidateNewsFeedItem(item));
+		}
+
+		if (validationErrors.Any())
+			return Result<List<NewsFeedItem>>.Failure(validationErrors);
+
+		foreach (var item in items)
+		{
+			item.DateCreated = DateTime.UtcNow;
+		}
+
+		await context.NewsFeedItems.AddRangeAsync(items);
+		await context.SaveChangesAsync();
+
+		// Invalidar cache
+		InvalidateCache();
+
+		return Result<List<NewsFeedItem>>.Success(items);
+	}
+
+	public async ValueTask<Result<NewsFeedItem>> UpdateAsync(NewsFeedItem newsFeedItem)
+	{
+		if (newsFeedItem.Id < 1)
+			return Result<NewsFeedItem>.Failure("ID deve ser maior que 0");
+
+		var validationErrors = ValidateNewsFeedItem(newsFeedItem, isUpdate: true);
+		if (validationErrors.Any())
+			return Result<NewsFeedItem>.Failure(validationErrors);
+
+		var newsItemForChanges = await context.NewsFeedItems.FirstOrDefaultAsync(x => x.Id == newsFeedItem.Id);
+
+		if (newsItemForChanges == null)
+			return Result<NewsFeedItem>.Failure($"Notícia com ID {newsFeedItem.Id} não encontrada");
+
+		newsItemForChanges.Body = newsFeedItem.Body;
+		newsItemForChanges.Title = newsFeedItem.Title;
+		newsItemForChanges.AllowComments = newsFeedItem.AllowComments;
+
+		context.NewsFeedItems.Update(newsItemForChanges);
+		await context.SaveChangesAsync();
+
+		// Invalidar cache
+		InvalidateCache();
+
+		return Result<NewsFeedItem>.Success(newsItemForChanges);
+	}
+
+	public async ValueTask<Result> DeleteAsync(long id)
+	{
+		if (id < 1)
+			return Result.Failure("ID deve ser maior que 0");
+
+		var newsFeedItem = await context.NewsFeedItems.FirstOrDefaultAsync(x => x.Id == id);
+
+		if (newsFeedItem == null)
+			return Result.Failure($"Notícia com ID {id} não encontrada");
+
+		context.NewsFeedItems.Remove(newsFeedItem);
+		await context.SaveChangesAsync();
+
+		// Invalidar cache
+		InvalidateCache();
+
+		return Result.Success();
+	}
+
+	/// <summary>
+	/// Validações consolidadas para NewsFeedItem
+	/// </summary>
+	private List<string> ValidateNewsFeedItem(NewsFeedItem item, bool isUpdate = false)
+	{
+		var errors = new List<string>();
+
+		if (string.IsNullOrWhiteSpace(item.Title))
+			errors.Add("Título é obrigatório");
+
+		if (item.Title?.Length > 500)
+			errors.Add("Título não pode ter mais de 500 caracteres");
+
+		if (string.IsNullOrWhiteSpace(item.Body))
+			errors.Add("Corpo da notícia é obrigatório");
+
+		if (item.Body?.Length > 5000)
+			errors.Add("Corpo não pode ter mais de 5000 caracteres");
+
+		if (string.IsNullOrWhiteSpace(item.AuthorName))
+			errors.Add("Nome do autor é obrigatório");
+
+		if (item.AuthorName?.Length > 200)
+			errors.Add("Nome do autor não pode ter mais de 200 caracteres");
+
+		return errors;
+	}
+
+	/// <summary>
+	/// Invalidar cache de notícias
+	/// </summary>
+	private void InvalidateCache()
+	{
+		cache.Remove(CacheKey);
+	}
 }

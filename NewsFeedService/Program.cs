@@ -1,12 +1,24 @@
-using NewsFeedService.WebAPI;
+using Microsoft.EntityFrameworkCore;
+using NewsFeedApp.Data;
+using NewsFeedApp.Services;
 
-var host = Host.CreateDefaultBuilder(args)
-    .ConfigureWebHostDefaults(webBuilder =>
-    {
-        webBuilder.UseStartup<Startup>();
-    })
-    .Build();
+var builder = WebApplication.CreateBuilder(args);
 
-await host.RunAsync();
+// Services
+builder.Services.AddMemoryCache();
+builder.Services.AddScoped<INewsFeedService, NewsFeedService>();
+builder.Services.AddScoped<INotificationService, NotificationService>();
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+builder.Services.AddDbContext<NewsFeedContext>(options => options.UseSqlite(connectionString));
+builder.Services.AddControllers();
 
-public partial class Program { }
+var app = builder.Build();
+
+if (app.Environment.IsDevelopment())
+{
+    app.UseDeveloperExceptionPage();
+}
+
+app.MapControllers();
+
+await app.RunAsync();
