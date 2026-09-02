@@ -18,7 +18,13 @@ public class NewsFeedContext(DbContextOptions<NewsFeedContext> options) : DbCont
 
 	protected override void OnConfiguring(DbContextOptionsBuilder o)
 	{
-		o.UseSqlite("Data Source=SimpleCrud.db;Cache=Shared");
+		// Configuration is provided by DI (Program.cs). Keep method empty to avoid hard-coded providers.
+		if (!o.IsConfigured)
+		{
+			// fallback to configuration from environment variable if needed
+			var cs = Environment.GetEnvironmentVariable("DEFAULT_CONNECTION") ?? "Data Source=newsfeed.db";
+			o.UseSqlite(cs);
+		}
 	}
 
 	protected override void OnModelCreating(ModelBuilder b)
