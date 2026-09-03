@@ -6,10 +6,15 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Services
 builder.Services.AddMemoryCache();
-builder.Services.AddScoped<INewsFeedService, NewsFeedService>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
+builder.Services.AddScoped<IUserService, UserService>();
+builder.Services.AddScoped<ICategoryService, CategoryService>();
+builder.Services.AddScoped<ITagService, TagService>();
+builder.Services.AddScoped<INewsFeedItemService, NewsFeedItemService>();
+
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
 builder.Services.AddDbContext<NewsFeedContext>(options => options.UseSqlite(connectionString));
+
 builder.Services.AddControllers();
 
 var app = builder.Build();

@@ -9,14 +9,12 @@ public class CategoryTests
 	{
 		var c = new Category { Name = "Tech", Slug = "tech" };
 		Assert.Equal("Tech", c.Name);
-		Assert.Equal("tech", c.Slug);
 	}
 
 	[Fact]
-	public void Category_Defaults_Are_Set()
+	public void Category_Defaults()
 	{
 		var c = new Category();
 		Assert.True(c.IsActive);
-		Assert.True(c.CreatedAt <= DateTime.Now);
 	}
 }

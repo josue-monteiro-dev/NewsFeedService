@@ -14,7 +14,7 @@ public class UserController(
 	[HttpGet("{id:long}")]
 	[ProducesResponseType(typeof(UserDto), StatusCodes.Status200OK)]
 	[ProducesResponseType(StatusCodes.Status404NotFound)]
-	public async Task<IActionResult> GetById([FromRoute] long id)
+	public async Task<IActionResult> Get([FromRoute] long id)
 	{
 		var entitie = await service.GetByIdAsync(id);
 		if (entitie is null) return NotFound();
@@ -36,14 +36,17 @@ public class UserController(
 	[HttpPost]
 	[ProducesResponseType(typeof(UserDto), StatusCodes.Status201Created)]
 	[ProducesResponseType(StatusCodes.Status400BadRequest)]
-	public async Task<IActionResult> Create([FromBody] CreateUserDto model)
+	public async Task<IActionResult> Create(
+		[FromBody] CreateUserDto model,
+		[FromHeader(Name = "X-User-Id")] long loggedUserId = 1,
+		[FromHeader(Name = "X-User-Name")] string loggedUserName = "UserTest")
 	{
 		var created = await service.CreateAsync(model.ToEntitie());
 
 		if (notification.HasNotifications)
 			return BadRequest(notification.Notifications);
 
-		return Created($"/users/{created!.Id}", created.ToDto());
+		return CreatedAtAction(nameof(Get), new { id = created!.Id }, created.ToDto());
 	}
 
 	// PUT /user
